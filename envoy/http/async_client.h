@@ -422,13 +422,17 @@ public:
       context_ = std::move(context);
       return *this;
     }
+    StreamOptions& setProtocol(Http::Protocol p) {
+      protocol = p;
+      return *this;
+    }
 
     // For gmock test
     bool operator==(const StreamOptions& src) const {
       return timeout == src.timeout && buffer_body_for_retry == src.buffer_body_for_retry &&
              send_xff == src.send_xff && send_internal == src.send_internal &&
              parent_span_ == src.parent_span_ && child_span_name_ == src.child_span_name_ &&
-             sampled_ == src.sampled_;
+             sampled_ == src.sampled_ && protocol == src.protocol;
     }
 
     // The timeout supplies the stream timeout, measured since when the frame with
@@ -498,6 +502,11 @@ public:
     // Optional caller context of a request, held by the request until it is destroyed and
     // returned by Request::context(). Not used by streams started with start().
     RequestContextSharedPtr context_;
+
+    // The protocol context for the stream. If set, this protocol will be reported
+    // in the stream info and used by upstream clusters (such as those using
+    // use_downstream_protocol_config).
+    std::optional<Http::Protocol> protocol;
   };
 
   /**
@@ -510,13 +519,16 @@ public:
    * @param request the request to send.
    * @param callbacks the callbacks to be notified of request status.
    * @param options the data struct to control the request sending.
+   * @param span optional owned request span to use instead of creating a child of parent_span_.
+   *        Its name and sampling decision are preserved. The client finalizes it on completion,
+   *        cancellation, or failure, including failure to create the request.
    * @return a request handle or nullptr if no request could be created. NOTE: In this case
    *         onFailure() has already been called inline. The client owns the request and the
    *         handle should just be used to cancel.
    */
 
   virtual Request* send(RequestMessagePtr&& request, Callbacks& callbacks,
-                        const RequestOptions& options) PURE;
+                        const RequestOptions& options, Tracing::SpanPtr span = nullptr) PURE;
 
   /**
    * Starts a new OngoingRequest asynchronously with the given headers.
@@ -524,12 +536,14 @@ public:
    * @param request_headers headers to send.
    * @param callbacks the callbacks to be notified of request status.
    * @param options the data struct to control the request sending.
+   * @param span optional owned request span, with the same ownership contract as send().
    * @return a request handle or nullptr if no request could be created. See note attached to
    * `send`. Calling startRequest will not trigger end stream. For header-only requests, `send`
    * should be called instead.
    */
   virtual OngoingRequest* startRequest(RequestHeaderMapPtr&& request_headers, Callbacks& callbacks,
-                                       const RequestOptions& options) PURE;
+                                       const RequestOptions& options,
+                                       Tracing::SpanPtr span = nullptr) PURE;
 
   /**
    * Start an HTTP stream asynchronously, without an associated HTTP request.

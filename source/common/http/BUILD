@@ -16,6 +16,29 @@ licenses(["notice"])  # Apache 2
 envoy_package()
 
 envoy_cc_library(
+    name = "on_demand_async_client_lib",
+    srcs = ["on_demand_async_client.cc"],
+    hdrs = ["on_demand_async_client.h"],
+    deps = [
+        ":message_lib",
+        "//envoy/event:deferred_deletable",
+        "//envoy/event:dispatcher_interface",
+        "//envoy/http:async_client_interface",
+        "//envoy/singleton:instance_interface",
+        "//envoy/singleton:manager_interface",
+        "//envoy/thread_local:thread_local_interface",
+        "//envoy/upstream:cluster_manager_interface",
+        "//source/common/buffer:buffer_lib",
+        "//source/common/common:assert_lib",
+        "//source/common/common:linked_object",
+        "//source/common/http:header_map_lib",
+        "//source/common/stream_info:stream_info_lib",
+        "//source/common/tracing:http_tracer_lib",
+        "//source/common/upstream:od_cds_context_lib",
+    ],
+)
+
+envoy_cc_library(
     name = "async_client_lib",
     srcs = [
         "async_client_impl.cc",
@@ -270,6 +293,7 @@ envoy_cc_library(
         "//source/common/common:key_value_store_lib",
         "//source/common/common:logger_lib",
         "//source/common/config:utility_lib",
+        "//source/common/protobuf:utility_lib",
         "@abseil-cpp//absl/container:linked_hash_map",
         "@envoy_api//envoy/config/common/key_value/v3:pkg_cc_proto",
         "@envoy_api//envoy/config/core/v3:pkg_cc_proto",
@@ -602,6 +626,7 @@ envoy_cc_library(
         "//source/common/protobuf:utility_lib",
         "//source/common/runtime:runtime_features_lib",
         "@abseil-cpp//absl/container:node_hash_set",
+        "@abseil-cpp//absl/functional:function_ref",
         "@envoy_api//envoy/config/core/v3:pkg_cc_proto",
         "@envoy_api//envoy/config/route/v3:pkg_cc_proto",
         "@quiche//:http2_adapter_http2_protocol",
@@ -730,6 +755,7 @@ envoy_cc_library(
         "//source/common/access_log:access_log_lib",
         "//source/common/common:assert_lib",
         "//source/common/quic:envoy_quic_clock_lib",
+        "//source/server:listener_stats",
         "@abseil-cpp//absl/container:btree",
         "@abseil-cpp//absl/container:node_hash_map",
         "@abseil-cpp//absl/time",

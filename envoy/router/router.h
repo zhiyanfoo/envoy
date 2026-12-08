@@ -39,9 +39,15 @@ namespace Envoy {
 namespace Formatter {
 class Formatter;
 }
+namespace Server {
+namespace Configuration {
+class ServerFactoryContext;
+} // namespace Configuration
+} // namespace Server
 namespace Upstream {
 class ClusterManager;
 class LoadBalancerContext;
+class ProtocolOptionsConfig;
 class ThreadLocalCluster;
 } // namespace Upstream
 
@@ -249,19 +255,27 @@ public:
 /**
  * All mirror policy stats. @see stats_macro.h
  */
-#define ALL_SHADOW_POLICY_STATS(COUNTER)                                                           \
+#define ALL_SHADOW_POLICY_STATS(COUNTER, GAUGE, HISTOGRAM)                                         \
+  COUNTER(discovery_attempt)                                                                       \
+  COUNTER(discovery_success)                                                                       \
+  COUNTER(discovery_missing)                                                                       \
+  COUNTER(discovery_timeout)                                                                       \
+  COUNTER(discovery_cancelled)                                                                     \
+  COUNTER(discovery_overflow)                                                                      \
   COUNTER(rq_cancelled)                                                                            \
   COUNTER(rq_failure)                                                                              \
   COUNTER(rq_no_cluster)                                                                           \
   COUNTER(rq_sampled)                                                                              \
   COUNTER(rq_started)                                                                              \
-  COUNTER(rq_success)
+  COUNTER(rq_success)                                                                              \
+  GAUGE(discovery_pending, Accumulate)                                                             \
+  HISTOGRAM(discovery_time, Milliseconds)
 
 /**
  * Struct definition for all mirror policy stats. @see stats_macro.h
  */
 struct ShadowPolicyStats {
-  ALL_SHADOW_POLICY_STATS(GENERATE_COUNTER_STRUCT)
+  ALL_SHADOW_POLICY_STATS(GENERATE_COUNTER_STRUCT, GENERATE_GAUGE_STRUCT, GENERATE_HISTOGRAM_STRUCT)
 };
 
 using ShadowPolicyStatsSharedPtr = std::shared_ptr<const ShadowPolicyStats>;
@@ -1435,6 +1449,21 @@ public:
       GenericConnPoolFactory::UpstreamProtocol upstream_protocol,
       Upstream::ResourcePriority priority, std::optional<Http::Protocol> downstream_protocol,
       Upstream::LoadBalancerContext* ctx, const Protobuf::Message& config) const PURE;
+
+  /**
+   * Creates the options that the connection pools of a cluster with this upstream config share. A
+   * cluster calls it on the main thread when it is created, and is rejected when it returns an
+   * error. The cluster exposes the options through extensionProtocolOptions() under the name of
+   * this factory.
+   * @param typed_config the typed config of the upstream config of the cluster.
+   * @param context the server factory context.
+   * @return the options, or nullptr when the factory keeps none.
+   */
+  virtual absl::StatusOr<std::shared_ptr<const Upstream::ProtocolOptionsConfig>>
+  createClusterOptions(const Protobuf::Any& /* typed_config */,
+                       Server::Configuration::ServerFactoryContext& /* context */) const {
+    return nullptr;
+  }
 };
 
 using GenericConnPoolFactoryPtr = std::unique_ptr<GenericConnPoolFactory>;

@@ -57,17 +57,18 @@ AsyncClientImpl::internalStartRequest<AsyncOngoingRequestImpl>(AsyncOngoingReque
 
 AsyncClient::Request* AsyncClientImpl::send(RequestMessagePtr&& request,
                                             AsyncClient::Callbacks& callbacks,
-                                            const AsyncClient::RequestOptions& options) {
+                                            const AsyncClient::RequestOptions& options,
+                                            Tracing::SpanPtr span) {
   AsyncRequestImpl* async_request =
-      AsyncRequestImpl::create(std::move(request), *this, callbacks, options);
+      AsyncRequestImpl::create(std::move(request), *this, callbacks, options, std::move(span));
   return internalStartRequest(async_request);
 }
 
 AsyncClient::OngoingRequest*
 AsyncClientImpl::startRequest(RequestHeaderMapPtr&& request_headers, Callbacks& callbacks,
-                              const AsyncClient::RequestOptions& options) {
-  AsyncOngoingRequestImpl* async_request =
-      AsyncOngoingRequestImpl::create(std::move(request_headers), *this, callbacks, options);
+                              const AsyncClient::RequestOptions& options, Tracing::SpanPtr span) {
+  AsyncOngoingRequestImpl* async_request = AsyncOngoingRequestImpl::create(
+      std::move(request_headers), *this, callbacks, options, std::move(span));
   return internalStartRequest(async_request);
 }
 
@@ -105,11 +106,11 @@ AsyncStreamImpl::AsyncStreamImpl(AsyncClientImpl& parent, AsyncClient::StreamCal
       stream_id_(parent.config_->random_.random()),
       router_(options.filter_config_ ? options.filter_config_ : parent.config_,
               parent.config_->default_stats_),
-      stream_info_(Protocol::Http11, parent.dispatcher().timeSource(), nullptr,
-                   options.filter_state != nullptr
-                       ? options.filter_state
-                       : std::make_shared<StreamInfo::FilterStateImpl>(
-                             StreamInfo::FilterState::LifeSpan::FilterChain)),
+      stream_info_(
+          options.protocol.value_or(Protocol::Http11), parent.dispatcher().timeSource(), nullptr,
+          options.filter_state != nullptr ? options.filter_state
+                                          : std::make_shared<StreamInfo::FilterStateImpl>(
+                                                StreamInfo::FilterState::LifeSpan::FilterChain)),
       tracing_config_(Tracing::EgressConfig::get()), local_reply_(*parent.local_reply_),
       account_(options.account_), send_xff_(options.send_xff),
       send_internal_(options.send_internal),
@@ -164,7 +165,7 @@ void AsyncStreamImpl::sendLocalReply(Code code, absl::string_view body,
     return;
   }
   Utility::sendLocalReply(
-      remote_closed_,
+      [this]() { return remote_closed_; },
       Utility::EncodeFunctions{
           [modify_headers](ResponseHeaderMap& headers) -> void {
             if (modify_headers != nullptr) {
@@ -232,6 +233,9 @@ void AsyncStreamImpl::sendHeaders(RequestHeaderMap& headers, bool end_stream) {
   }
 
   is_grpc_request_ = Grpc::Common::isGrpcRequestHeaders(headers);
+  if (is_grpc_request_ && stream_info_.protocol().value_or(Protocol::Http11) < Protocol::Http2) {
+    stream_info_.protocol(Protocol::Http2);
+  }
   if (send_internal_) {
     headers.setReferenceEnvoyInternalRequest(Headers::get().EnvoyInternalRequestValues.True);
   }
@@ -351,12 +355,12 @@ void AsyncStreamImpl::resetStream(Http::StreamResetReason, absl::string_view) {
 AsyncRequestSharedImpl::AsyncRequestSharedImpl(AsyncClientImpl& parent,
                                                AsyncClient::Callbacks& callbacks,
                                                const AsyncClient::RequestOptions& options,
-                                               absl::Status& creation_status)
+                                               absl::Status& creation_status, Tracing::SpanPtr span)
     : AsyncStreamImpl(parent, *this, options, creation_status), callbacks_(callbacks),
-      context_(options.context_),
+      context_(options.context_), child_span_(std::move(span)),
       response_buffer_limit_(parent.config_->runtime_.snapshot().getInteger(
           AsyncClientImpl::ResponseBufferLimit, kBufferLimitForResponse)) {
-  if (!creation_status.ok()) {
+  if (!creation_status.ok() || child_span_ != nullptr) {
     return;
   }
   if (options.parent_span_ != nullptr) {
@@ -373,6 +377,17 @@ AsyncRequestSharedImpl::AsyncRequestSharedImpl(AsyncClientImpl& parent,
   // If caller overrides sampled_ with empty value, sampling status of the parent is kept.
   if (options.sampled_.has_value()) {
     child_span_->setSampled(options.sampled_.value());
+  }
+}
+
+void AsyncRequestSharedImpl::onCreationFailure() {
+  // An adopted span belongs to this request even when stream construction fails.
+  if (child_span_ != nullptr) {
+    child_span_->setTag(Tracing::Tags::get().Error, Tracing::Tags::get().True);
+    child_span_->setTag(Tracing::Tags::get().ErrorReason, "request_creation_failed");
+    callbacks_.onBeforeFinalizeUpstreamSpan(*child_span_, nullptr);
+    child_span_->finishSpan();
+    callbacks_.onFailure(*this, AsyncClient::FailureReason::Reset);
   }
 }
 
