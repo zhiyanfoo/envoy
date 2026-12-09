@@ -43,7 +43,7 @@ message OnDemandCds {
   //
   // The limit is shared across workers and cluster names using the same
   // configuration. Primary and mirrored requests have separate counts, including
-  // when ``inherit_primary`` is enabled.
+  // when ``mirror_odcds`` repeats the ``odcds`` settings.
   //
   // Excess primary requests receive HTTP 503 with the ``UO`` response flag.
   // Excess mirrored requests are discarded without affecting the primary request.

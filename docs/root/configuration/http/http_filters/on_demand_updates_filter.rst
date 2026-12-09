@@ -97,9 +97,9 @@ for buffering, timeouts and cancellation.
 Pending mirrored requests
 ^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Mirror policies using the same configuration share a count separate from primary requests.
-With ``inherit_primary: true``, mirrors inherit the limit but keep their own count. To set a
-different limit, use ``mirror_odcds.config.max_pending_requests``.
+Mirror policies using the same configuration share a count separate from primary requests,
+including when ``mirror_odcds`` repeats the ``odcds`` settings. The mirror limit is
+``mirror_odcds.max_pending_requests`` and is not inherited from ``odcds``.
 
 Excess mirrors are discarded without affecting the primary request, incrementing the mirror
 policy's :ref:`discovery_pending_overflow <config_http_filters_router_mirror_stats>` counter.

@@ -1188,7 +1188,7 @@ protected:
     ASSERT_NO_FATAL_FAILURE(initializeWithMirrorDiscoveryDisabled());
     auto* route = routes_.mutable_virtual_hosts(0)->mutable_routes(0);
     OdCdsIntegrationHelper::PerRouteConfig config;
-    auto* odcds = mirror ? config.mutable_mirror_odcds()->mutable_config() : config.mutable_odcds();
+    auto* odcds = mirror ? config.mutable_mirror_odcds() : config.mutable_odcds();
     *odcds = OdCdsIntegrationHelper::createOnDemandCdsConfig(
         OdCdsIntegrationHelper::createAdsOdCdsConfigSource(), 10000);
     odcds->mutable_max_pending_requests()->set_value(2);
