@@ -136,6 +136,17 @@ TEST_F(OnDemandFilterTest, TestDecodeTrailers) {
   EXPECT_EQ(Http::FilterTrailersStatus::Continue, filter_->decodeTrailers(headers));
 }
 
+TEST_F(OnDemandFilterTest, DecodeTrailersReturnsStopIterationWhilePaused) {
+  Http::TestRequestHeaderMapImpl headers;
+  Http::TestRequestTrailerMapImpl trailers;
+  Buffer::OwnedImpl buffer;
+  EXPECT_CALL(decoder_callbacks_, route()).WillRepeatedly(Return(OptRef<const Router::Route>{}));
+  EXPECT_CALL(decoder_callbacks_.downstream_callbacks_, requestRouteConfigUpdate(_));
+  EXPECT_EQ(Http::FilterHeadersStatus::StopIteration, filter_->decodeHeaders(headers, false));
+  EXPECT_EQ(Http::FilterDataStatus::StopIterationAndWatermark, filter_->decodeData(buffer, false));
+  EXPECT_EQ(Http::FilterTrailersStatus::StopIteration, filter_->decodeTrailers(trailers));
+}
+
 // tests onRouteConfigUpdateCompletion() when redirect contains a body with trailers (fully read)
 TEST_F(OnDemandFilterTest, OnRouteConfigUpdateCompletionRestartsActiveStreamWithTrailers) {
   TestScopedRuntime scoped_runtime;
@@ -737,6 +748,37 @@ TEST(OnDemandConfigTest, Basic) {
   absl::Status status4 = absl::OkStatus();
   OnDemandFilterConfig config4(config, context, visitor, status4);
   EXPECT_THAT(status4, IsOk());
+}
+
+TEST(OnDemandConfigTest, MirrorDiscoverySettings) {
+  NiceMock<Server::Configuration::MockServerFactoryContext> context;
+  ProtobufMessage::StrictValidationVisitorImpl visitor;
+  envoy::extensions::filters::http::on_demand::v3::OnDemand config;
+  config.mutable_odcds()->mutable_timeout()->set_seconds(1);
+  const auto mirror_context = [&]() {
+    absl::Status status = absl::OkStatus();
+    OnDemandFilterConfig filter_config(config, context, visitor, status);
+    EXPECT_THAT(status, IsOk());
+    return filter_config.mirrorDiscoveryContextSharedPtr();
+  };
+
+  // Primary discovery does not enable mirror discovery.
+  EXPECT_EQ(nullptr, mirror_context());
+
+  // Mirror settings do not inherit the primary timeout.
+  config.mutable_mirror_odcds();
+  auto default_timeout = mirror_context();
+  ASSERT_NE(nullptr, default_timeout);
+  EXPECT_EQ(std::chrono::milliseconds(5000), default_timeout->timeout());
+
+  config.mutable_mirror_odcds()->mutable_timeout()->set_seconds(2);
+  auto configured_timeout = mirror_context();
+  ASSERT_NE(nullptr, configured_timeout);
+  EXPECT_EQ(std::chrono::milliseconds(2000), configured_timeout->timeout());
+
+  // Mirror discovery does not require primary discovery.
+  config.clear_odcds();
+  EXPECT_NE(nullptr, mirror_context());
 }
 
 } // namespace OnDemand
