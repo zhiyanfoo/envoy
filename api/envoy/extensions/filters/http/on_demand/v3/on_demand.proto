@@ -5,6 +5,7 @@ package envoy.extensions.filters.http.on_demand.v3;
 import "envoy/config/core/v3/config_source.proto";
 
 import "google/protobuf/duration.proto";
+import "google/protobuf/wrappers.proto";
 
 import "udpa/annotations/status.proto";
 import "udpa/annotations/versioning.proto";
@@ -35,6 +36,21 @@ message OnDemandCds {
 
   // The timeout for on demand cluster lookup. If not set, defaults to 5 seconds.
   google.protobuf.Duration timeout = 3;
+
+  // The maximum number of HTTP requests waiting for cluster discovery. If not
+  // specified, the number is unlimited. A value of zero rejects all requests
+  // that require cluster discovery.
+  //
+  // The limit is shared across workers and cluster names using the same
+  // configuration. Primary and mirrored requests have separate counts, including
+  // when ``mirror_odcds`` repeats the ``odcds`` settings.
+  //
+  // Excess primary requests receive HTTP 503 with the ``UO`` response flag.
+  // Excess mirrored requests are discarded without affecting the primary request.
+  //
+  // See :ref:`pending cluster discovery requests
+  // <config_http_filters_on_demand_pending_requests>` for details.
+  google.protobuf.UInt32Value max_pending_requests = 4;
 }
 
 // On Demand Discovery filter config.
